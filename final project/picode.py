@@ -28,21 +28,31 @@ COLORS = {"night":"#1A1614",
           }
 
 #file & fonts handling
-FILENAME = "heartRatelog.json"
+LOGFILE = Path(__file__).parent / "heartRatelog.jsonl"
 FONTS = Path(__file__).parent / "fonts"
 warmFont = pygame.font.Font(FONTS / "EBGaramond-Regular.ttf", 48)
 smallerwarmFont = pygame.font.Font(FONTS / "EBGaramond-Regular.ttf", 42)
 coldFont = pygame.font.Font(FONTS / "IBMPlexMono-Regular.ttf", 48)
 
-#save log as dictionary
-log = {}
-with open(FILENAME, "r") as logFile:
-    log = json.load(logFile)
-numRythms = len(log)
+#load and save log as dictionary
+def saveVisitor(entry):
+    with open(LOGFILE, "a") as f:
+        f.write(json.dumps(entry) + "\n")
 
+def loadLog():
+    entries = []
+    if LOGFILE.exists():
+        with open(LOGFILE) as f:
+            for line in f:
+                try:
+                    entries.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass    # skip a damaged line
+    return entries
+log = loadLog()
 #log structure:
-#{"1":{name:"Gabriel", bpm:85}
-#{"2":{name:"Lora", bpm:104}} ...
+#{"1":{name:"x-y-z", bpm:85}
+#{"2":{name:"z-y-x", bpm:104}} ...
 #}
 
 #render text
@@ -105,12 +115,17 @@ def nextEnticer():
     timeOfLastEnticingMessage = time.time()
     currentEnticingMessage = TEXT["allurers"][currentEnticerNum]
 
-#wave drawing stuff
+#wave stuff
 #-----------------------------
 HISTORY_LEN = 240  
 AMPLITUDE = 100
 userHistory = [0]* HISTORY_LEN
 otherHistory = [0]* HISTORY_LEN
+def drawOtherWave(bpm, yBaseLine, offset):
+    global otherHistory
+    otherHistory = createWave(bpm, offset, otherHistory)
+    pygame.draw.lines(screen, COLORS["ember"],False,histToPoints(otherHistory, yBaseLine),2)
+
 def drawUserWave(bpm, yBaseLine, offset):
     global userHistory
     userHistory = createWave(bpm, offset, userHistory)
@@ -137,7 +152,33 @@ def beatShape(phase):
     hump  = 0.15 * math.exp(-((phase - 0.42) / 0.08) ** 2)
     return spike + dip + hump
 
+#keeps track of what the last beat number was, if the current beat number < to the last one, send a thump
+previousBeat = -1
+def checkThump(bpm, offset):
+    global previousBeat
+    period = bpm/60
+    curBeat = (time.time()-offset) // period
+    if curBeat > previousBeat:
+        previousBeat = curBeat
+        if not TESTING_MODE:
+            ser.write(b"THUMP")
+
 #----------------------------------------
+
+def resetForNextUser():
+    global timeOfLastEnticingMessage, stage, log,curHeartRate
+
+    #save user to log
+    logEntry = {"id":len(log)+1,"code":"TBD", "bpm":curHeartRate}
+    log.append(logEntry)
+    saveVisitor(logEntry)
+    
+    #reset stage vars
+    timeOfLastEnticingMessage = time.time()
+    stage = 0
+
+    
+
 def customQuit():
     global stage
     stage = -1
@@ -203,7 +244,8 @@ while stage >= 0:
     #stage 2, draw prev heartbeat
     elif stage == 2:
         drawUserWave(curHeartRate,screen.get_height() // 3, 0)
-
+        drawOtherWave(log[-1],(screen.get_height // 3)*2,0)
+        checkThump(log[-1],0)
             
     
     #--------------------------------
