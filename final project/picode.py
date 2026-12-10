@@ -33,6 +33,7 @@ FONTS = Path(__file__).parent / "fonts"
 warmFont = pygame.font.Font(FONTS / "EBGaramond-Regular.ttf", 48)
 smallerwarmFont = pygame.font.Font(FONTS / "EBGaramond-Regular.ttf", 42)
 coldFont = pygame.font.Font(FONTS / "IBMPlexMono-Regular.ttf", 48)
+tinyColdFont = pygame.font.Font(FONTS / "IBMPlexMono-Regular.ttf", 20)
 
 #load and save log as dictionary
 def saveVisitor(entry):
@@ -192,6 +193,8 @@ nextEnticer()
 
 #stage 2 setup
 wavestart = time.time() #only important for debug mode
+textRendered=False
+
 
 #stage 1 setup
 interactionStartTime = 0
@@ -250,8 +253,17 @@ while stage >= 0:
 
     #stage 2, draw prev heartbeat
     elif stage == 2:
+        #render the text on stage load
+        if not textRendered:
+            yourHeartbeatText=tinyColdFont.render("Your Heartbeat: " + str(curHeartRate), True, COLORS["ember"])
+            prevHeartbeatText=tinyColdFont.render("Previous User's heartbeat: " +str(log[-1]["bpm"]), True, COLORS["tide"])
+        
+        #draw the text and waves
         drawUserWave(curHeartRate,screen.get_height() // 3, wavestart)
+        screen.blit(yourHeartbeatText,yourHeartbeatText.get_rect(midtop=(screen.get_width() // 5, screen.get_height() // 10)))
         drawOtherWave(log[-1]["bpm"],(screen.get_height() // 3)*2,wavestart)
+        screen.blit(prevHeartbeatText,prevHeartbeatText.get_rect(midtop=(screen.get_width() * (4/5), screen.get_height() * (9/10) )))
+
         checkThump(log[-1]["bpm"],0)
             
     
