@@ -27,6 +27,18 @@ COLORS = {"night":"#1A1614",
           "gold":"#F2C98A"
           }
 
+#create edge gradient
+def makeEdgeFade(width):
+    h = screen.get_height()
+    fade = pygame.Surface((width, h), pygame.SRCALPHA)
+    night = pygame.Color(COLORS["night"])
+    for x in range(width):
+        alpha = int(255 * (1 - x / width))   # solid at the left, clear at the right
+        pygame.draw.line(fade, (night.r, night.g, night.b, alpha), (x, 0), (x, h))
+    return fade
+
+EDGE_FADE = makeEdgeFade(screen.get_width() // 4)
+
 #file & fonts handling
 LOGFILE = Path(__file__).parent / "heartRatelog.jsonl"
 FONTS = Path(__file__).parent / "fonts"
@@ -258,10 +270,12 @@ while stage >= 0:
             yourHeartbeatText=tinyColdFont.render("Your Heartbeat: " + str(curHeartRate), True, COLORS["ember"])
             prevHeartbeatText=tinyColdFont.render("Previous User's heartbeat: " +str(log[-1]["bpm"]), True, COLORS["tide"])
         
-        #draw the text and waves
+        #draw the text and waves and edge fade. Waves get faded, text does not
         drawUserWave(curHeartRate,screen.get_height() // 3, wavestart)
-        screen.blit(yourHeartbeatText,yourHeartbeatText.get_rect(midtop=(screen.get_width() // 5, screen.get_height() // 10)))
         drawOtherWave(log[-1]["bpm"],(screen.get_height() // 3)*2,wavestart)
+        screen.blit(EDGE_FADE, (0,0))
+
+        screen.blit(yourHeartbeatText,yourHeartbeatText.get_rect(midtop=(screen.get_width() // 5, screen.get_height() // 10)))
         screen.blit(prevHeartbeatText,prevHeartbeatText.get_rect(midtop=(screen.get_width() * (4/5), screen.get_height() * (9/10) )))
 
         checkThump(log[-1]["bpm"],0)
