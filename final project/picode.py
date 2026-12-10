@@ -134,16 +134,17 @@ HISTORY_LEN = 240
 AMPLITUDE = 100
 userHistory = [0]* HISTORY_LEN
 otherHistory = [0]* HISTORY_LEN
-def drawOtherWave(bpm, yBaseLine, offset):
+def drawOtherWave(bpm, yBaseLine, offset,a=1):
     global otherHistory
     otherHistory = createWave(bpm, offset, otherHistory)
-    pygame.draw.lines(screen, COLORS["tide"],False,histToPoints(otherHistory, yBaseLine),2)
+    pygame.draw.lines(screen, fadedColor("tide",a),False,histToPoints(otherHistory, yBaseLine),2)
 
-def drawUserWave(bpm, yBaseLine, offset):
+def drawUserWave(bpm, yBaseLine, offset,a=1):
     global userHistory
     userHistory = createWave(bpm, offset, userHistory)
-    pygame.draw.lines(screen, COLORS["ember"],False,histToPoints(userHistory, yBaseLine),2)
+    pygame.draw.lines(screen, fadedColor("ember",a),False,histToPoints(userHistory, yBaseLine),2)
 
+#takes a bpm and offset and returns a history
 def createWave(bpm, offset, history):
     period = 60/bpm
     secondsIntoBeat = (time.time()-offset)%period
@@ -152,6 +153,8 @@ def createWave(bpm, offset, history):
         history[i] = history[i+1]
     history[-1] = beatShape(phase)
     return history
+
+#takes a history array and turns it into points to be plotted
 def histToPoints(history, yBaseLine):
     pointReturn = [0]*HISTORY_LEN
     for i in range(HISTORY_LEN):
@@ -175,6 +178,10 @@ def checkThump(bpm, offset):
         previousBeat = curBeat
         if not TESTING_MODE:
             ser.write(b"THUMP")
+
+#helper that returns a color faded by a%(0-1)
+def fadedColor(name, a):
+    return pygame.Color(COLORS["night"]).lerp(pygame.Color(COLORS[name]), a)
 
 #----------------------------------------
 
@@ -203,9 +210,14 @@ currentEnticerNum = -1
 currentEnticingMessage = ""
 nextEnticer()
 
+#stage 3 setup
+mostDifEntry = log[0] #index in log of most different heartbeat
+textRenderedStage3 = False
+
 #stage 2 setup
 wavestart = time.time() #only important for debug mode
-textRendered=False
+textRenderedStage2=False
+STAGELEN = 10 #10 seconds per stage
 
 
 #stage 1 setup
@@ -266,22 +278,48 @@ while stage >= 0:
     #stage 2, draw prev heartbeat
     elif stage == 2:
         #render the text on stage load
-        if not textRendered:
+        if not textRenderedStage2:
             yourHeartbeatText=tinyColdFont.render("Your Heartbeat: " + str(curHeartRate), True, COLORS["ember"])
             prevHeartbeatText=tinyColdFont.render("Previous User's heartbeat: " +str(log[-1]["bpm"]), True, COLORS["tide"])
+            textRenderedStage2 = True
         
         #draw the text and waves and edge fade. Waves get faded, text does not
+        a= fadeAlpha(time.time()-wavestart, STAGELEN)/255
         drawUserWave(curHeartRate,screen.get_height() // 3, wavestart)
-        drawOtherWave(log[-1]["bpm"],(screen.get_height() // 3)*2,wavestart)
+        drawOtherWave(log[-1]["bpm"],(screen.get_height() // 3)*2,wavestart, a)
         screen.blit(EDGE_FADE, (0,0))
 
         screen.blit(yourHeartbeatText,yourHeartbeatText.get_rect(midtop=(screen.get_width() // 5, screen.get_height() // 10)))
         screen.blit(prevHeartbeatText,prevHeartbeatText.get_rect(midtop=(screen.get_width() * (4/5), screen.get_height() * (9/10) )))
 
-        checkThump(log[-1]["bpm"],0)
-            
+        checkThump(log[-1]["bpm"],wavestart)
+        if(time.time()-wavestart > 8):
+            stage = 3
+            otherHistory = [0]*HISTORY_LEN # reset history so line doesnt continue
+            for i in log:
+                if abs(curHeartRate - i["bpm"]) > abs(curHeartRate - mostDifEntry["bpm"]):
+                    mostDifEntry = i
+            wavestart = time.time()
+
+    #stage 3 most different hearbeat
+    elif stage == 3:
+        if not textRenderedStage3:
+            yourHeartbeatText=tinyColdFont.render("Your Heartbeat: " + str(curHeartRate), True, COLORS["ember"])
+            prevHeartbeatText=tinyColdFont.render("Most Different Hearbeat: " +str(mostDifEntry["bpm"]), True, COLORS["tide"])
+            textRenderedStage3 = True
+
+        #draw the text and waves and edge fade. Waves get faded, text does not
+        a= fadeAlpha(time.time()-wavestart, STAGELEN)/255
+        drawUserWave(curHeartRate,screen.get_height() // 3, wavestart)
+        drawOtherWave(mostDifEntry["bpm"],(screen.get_height() // 3)*2,wavestart,a)
+        screen.blit(EDGE_FADE, (0,0))
+
+        screen.blit(yourHeartbeatText,yourHeartbeatText.get_rect(midtop=(screen.get_width() // 5, screen.get_height() // 10)))
+        screen.blit(prevHeartbeatText,prevHeartbeatText.get_rect(midtop=(screen.get_width() * (4/5), screen.get_height() * (9/10) )))
+
+        #check to see if we need to thump
+        checkThump(log[-1]["bpm"],wavestart)
     
-    #--------------------------------
 
     #display pygame drawings
     pygame.display.flip()
