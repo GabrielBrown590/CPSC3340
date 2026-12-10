@@ -1,0 +1,5 @@
+Here was my initial artistic vision for the whole experience:
+
+A user sees a handprint on a box. There is a screen that says "place your hand on the handprint to begin" or "Find your best friend" or something like that. When the user puts their hand down the screen introduces them to the UC Davis research. It than says something like "leave your hand on the platform to find your match." The user leaves their hand on the platform and it starts simulating heartbeats.
+
+First it simulates the last person's heartbeat for 5 seconds (motor in the box) and states that it is on the screen that it is simulating the previous user's heartbeat. It also shows 2 sine graphs on the screen representing the heartbeats and how out of sync they are. It then repeats this process for 2 other random people while the screen shows new waves and the words "calibrating match". Lastly when the process is over the screen either says "Match found!" or "Match not found, get some more friends to log their heartbeat!". Lastly it prints out a little thing on a piece of thermal paper that contains your heartbeat, the match to the previous user, and the closest match logged.

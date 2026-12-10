@@ -7,11 +7,15 @@ from pathlib import Path
 
 #startup
 #-------
-ser = serial.Serial('/dev/ttyUSB0', 9600, timeout=0.05)
+TESTING_MODE = True
+
+ser = None
+if not TESTING_MODE:
+    serial.Serial('/dev/ttyUSB0', 9600, timeout=0.05)
 
 #pygame initialization
 pygame.init()
-screen = pygame.display.set_mode(0,0, pygame.FULLSCREEN)
+screen = pygame.display.set_mode((0,0), pygame.FULLSCREEN)
 pygame.mouse.set_visible(False)
 clock = pygame.time.Clock()
 
@@ -31,7 +35,7 @@ coldFont = pygame.font.Font(FONTS / "IBMPlexMono-Regular.ttf", 48)
 
 #save log as dictionary
 log = {}
-with open(FILENAME, "a") as logFile:
+with open(FILENAME, "r") as logFile:
     log = json.load(logFile)
 numRythms = len(log)
 
@@ -39,40 +43,85 @@ numRythms = len(log)
 #{"1":{name:"Gabriel", bpm:85}
 #{"2":{name:"Lora", bpm:104}} ...
 #}
-#
-#  
+
+#render text
+TEXT = {
+    "allurers":[
+        warmFont.render("Find Your Heartbeat Twin", True, COLORS["paper"]),
+        warmFont.render("Put Your Hand On the Handprint to Start", True, COLORS["paper"]),
+    ],
+    "openings":[
+    warmFont.render("Studies have found that the heartbeats of friends can fall into step.", True, COLORS["paper"]),
+    warmFont.render("Let's find the heartbeat that keeps time most like yours", True, COLORS["paper"])]
+}  
+
 #----------
 
 
 def readHeartRate():
-    return int(ser.readline().decode("ascii", errors="ignore"))
+    global curHeartRate
+    try:
+        return int(ser.readline(timeout = 0).decode("ascii", errors="ignore"))
+    except:
+        return curHeartRate
+
 
 def writeRhythm(bpm):
     ser.write(bpm.to_bytes(2,byteorder ="big"))
 
-def goToNextRhym():
-    global curRhym, curRhymStartTime
-    curRhym += 1
-    curRhymStartTime = time.time()
-    writeRhythm(log[curRhym].bpm)
+def draw_centered_lines(screen, lines, center_y, gap=10):
+    total = sum(s.get_height() for s in lines) + gap * (len(lines) - 1)
+    y = center_y - total // 2
+    for s in lines:
+        rect = s.get_rect(midtop=(screen.get_width() // 2, y))
+        screen.blit(s, rect)
+        y += s.get_height() + gap
+
+def beginInteraction():
+    draw_centered_lines(screen,TEXT["openings"],screen.get_height() // 2)
     
 def endInteraction():
-    global curRhym
-    #TODO print the heartrate info
-    while readHeartRate() > 5:
-        time.sleep(0.5)
-    curRhym = 0
+    #TODO print end interation stuff here
+    return
+
+
+FADE = 1.5   # seconds to fade in or out
+SHOW = 8     # seconds each message lasts, fades included
+
+def fadeAlpha(elapsed, duration, fade=FADE):
+    if elapsed < fade:
+        a = elapsed / fade                    # fading in
+    elif elapsed > duration - fade:
+        a = (duration - elapsed) / fade       # fading out
+    else:
+        a = 1                                 # fully visible
+    return int(255 * max(0, min(1, a)))
+
+def nextEnticer():
+    global currentEnticerNum, timeOfLastEnticingMessage, currentEnticingMessage
+    if currentEnticerNum < len(TEXT["allurers"])-1:
+        currentEnticerNum += 1
+    else:
+        currentEnticerNum = 0
+    timeOfLastEnticingMessage = time.time()
+    currentEnticingMessage = TEXT["allurers"][currentEnticerNum]
 
 def customQuit():
-    global curRhym
-    pygame.quit()
-    curRhym = -1
+    global stage
+    stage = -1
 
+#stage 0 setup
+#start enticing messages
+timeOfLastEnticingMessage = time.time()
+currentEnticerNum = -1
+currentEnticingMessage = ""
+nextEnticer()
 
 
 #Main Loop
-curRhym = 0
-while curRhym >= 0:
+stage = 0
+curHeartRate = 0
+while stage >= 0:
     #pygame stuff
     #-------------------------
     #make sure you can quit
@@ -80,6 +129,11 @@ while curRhym >= 0:
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
             customQuit()
             continue
+        elif event.type == pygame.KEYDOWN and event.key == pygame.K_SPACE and TESTING_MODE:
+            if curHeartRate == 0:
+                curHeartRate = 90
+            else:
+                curHeartRate = 0
 
     #cap framerate
     clock.tick(60)
@@ -88,22 +142,26 @@ while curRhym >= 0:
     screen.fill(COLORS["night"])
     #-------------------------
     
-    #read heartrate 
-    curHeartRate = readHeartRate()
+    #read heartrate if not in testing mode
+    if not TESTING_MODE:
+        curHeartRate = readHeartRate()
 
-    #check if we need to begin an interaction
-    if not curRhym == 0 and curHeartRate > 5:
-        interactionStartTime = time.time()
-        goToNextRhym()
-    #elif curRhym == 0:
-        
-
-    #we've got an interaction going
-    if curRhym > 0:
-        if time.time()-curRhymStartTime > 3:
-            if curRhym < numRythms:
-                goToNextRhym()
-            else:
-                endInteraction()
-
+    #stage 0 entice user and show intro lines
+    if stage == 0:
+        #check if we need to begin an interaction
+        if curHeartRate > 5:
+            interactionStartTime = time.time()
+            beginInteraction()
+        #otherwise see if we need to change the enticing message
+        elif time.time()-timeOfLastEnticingMessage > 8:
+            nextEnticer()
+        else:
+            currentEnticingMessage.set_alpha(fadeAlpha(time.time()-timeOfLastEnticingMessage, SHOW))
+            draw_centered_lines(screen, [currentEnticingMessage], screen.get_height()//2)
+            
     
+    #--------------------------------
+
+    #display pygame drawings
+    pygame.display.flip()
+pygame.quit()
