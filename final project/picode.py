@@ -1,4 +1,4 @@
-import json, serial, time
+import json, serial, time, math
 import pygame
 from pathlib import Path
 
@@ -105,6 +105,39 @@ def nextEnticer():
     timeOfLastEnticingMessage = time.time()
     currentEnticingMessage = TEXT["allurers"][currentEnticerNum]
 
+#wave drawing stuff
+#-----------------------------
+HISTORY_LEN = 240  
+AMPLITUDE = 100
+userHistory = [0]* HISTORY_LEN
+otherHistory = [0]* HISTORY_LEN
+def drawUserWave(bpm, yBaseLine, offset):
+    global userHistory
+    userHistory = createWave(bpm, offset, userHistory)
+    pygame.draw.lines(screen, COLORS["ember"],False,histToPoints(userHistory, yBaseLine),2)
+
+def createWave(bpm, offset, history):
+    period = 60/bpm
+    secondsIntoBeat = (time.time()-offset)%period
+    phase = secondsIntoBeat / period
+    for i in range(HISTORY_LEN-1):
+        history[i] = history[i+1]
+    history[-1] = beatShape(phase)
+    return history
+def histToPoints(history, yBaseLine):
+    pointReturn = [0]*HISTORY_LEN
+    for i in range(HISTORY_LEN):
+        pointReturn[i] = ((screen.get_width()/(HISTORY_LEN-1))*i, yBaseLine-history[i] * AMPLITUDE)
+    return pointReturn
+
+#returns the y value given an x value of a heartbeat
+def beatShape(phase):
+    spike = math.exp(-((phase - 0.12) / 0.05) ** 2)
+    dip   = -0.3 * math.exp(-((phase - 0.21) / 0.04) ** 2)
+    hump  = 0.15 * math.exp(-((phase - 0.42) / 0.08) ** 2)
+    return spike + dip + hump
+
+#----------------------------------------
 def customQuit():
     global stage
     stage = -1
@@ -118,6 +151,7 @@ nextEnticer()
 
 #stage 1 setup
 interactionStartTime = 0
+stage1Length = 10
 
 #Main Loop
 stage = 0
@@ -162,8 +196,14 @@ while stage >= 0:
     #stage 1, show intro lines
     elif stage == 1:
         for i in TEXT["openings"]:
-            i.set_alpha(fadeAlpha(time.time()-interactionStartTime, 15))
+            i.set_alpha(fadeAlpha(time.time()-interactionStartTime, stage1Length))
         draw_centered_lines(screen,TEXT["openings"], screen.get_height() // 2)
+        if time.time()-stage1Length-interactionStartTime >= 0:
+            stage = 2
+    #stage 2, draw prev heartbeat
+    elif stage == 2:
+        drawUserWave(curHeartRate,screen.get_height() // 3, 0)
+
             
     
     #--------------------------------
