@@ -31,6 +31,7 @@ COLORS = {"night":"#1A1614",
 FILENAME = "heartRatelog.json"
 FONTS = Path(__file__).parent / "fonts"
 warmFont = pygame.font.Font(FONTS / "EBGaramond-Regular.ttf", 48)
+smallerwarmFont = pygame.font.Font(FONTS / "EBGaramond-Regular.ttf", 42)
 coldFont = pygame.font.Font(FONTS / "IBMPlexMono-Regular.ttf", 48)
 
 #save log as dictionary
@@ -51,8 +52,8 @@ TEXT = {
         warmFont.render("Put Your Hand On the Handprint to Start", True, COLORS["paper"]),
     ],
     "openings":[
-    warmFont.render("Studies have found that the heartbeats of friends can fall into step.", True, COLORS["paper"]),
-    warmFont.render("Let's find the heartbeat that keeps time most like yours", True, COLORS["paper"])]
+    smallerwarmFont.render("Studies have found that the heartbeats of potential friends often fall into step", True, COLORS["paper"]),
+    smallerwarmFont.render("Let's find the heartbeat that keeps time most like yours", True, COLORS["paper"])]
 }  
 
 #----------
@@ -76,9 +77,7 @@ def draw_centered_lines(screen, lines, center_y, gap=10):
         rect = s.get_rect(midtop=(screen.get_width() // 2, y))
         screen.blit(s, rect)
         y += s.get_height() + gap
-
-def beginInteraction():
-    draw_centered_lines(screen,TEXT["openings"],screen.get_height() // 2)
+    
     
 def endInteraction():
     #TODO print end interation stuff here
@@ -117,6 +116,8 @@ currentEnticerNum = -1
 currentEnticingMessage = ""
 nextEnticer()
 
+#stage 1 setup
+interactionStartTime = 0
 
 #Main Loop
 stage = 0
@@ -146,18 +147,23 @@ while stage >= 0:
     if not TESTING_MODE:
         curHeartRate = readHeartRate()
 
-    #stage 0 entice user and show intro lines
+    #stage 0, entice user
     if stage == 0:
         #check if we need to begin an interaction
         if curHeartRate > 5:
             interactionStartTime = time.time()
-            beginInteraction()
+            stage = 1
         #otherwise see if we need to change the enticing message
         elif time.time()-timeOfLastEnticingMessage > 8:
             nextEnticer()
         else:
             currentEnticingMessage.set_alpha(fadeAlpha(time.time()-timeOfLastEnticingMessage, SHOW))
             draw_centered_lines(screen, [currentEnticingMessage], screen.get_height()//2)
+    #stage 1, show intro lines
+    elif stage == 1:
+        for i in TEXT["openings"]:
+            i.set_alpha(fadeAlpha(time.time()-interactionStartTime, 15))
+        draw_centered_lines(screen,TEXT["openings"], screen.get_height() // 2)
             
     
     #--------------------------------
