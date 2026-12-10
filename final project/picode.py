@@ -124,7 +124,7 @@ otherHistory = [0]* HISTORY_LEN
 def drawOtherWave(bpm, yBaseLine, offset):
     global otherHistory
     otherHistory = createWave(bpm, offset, otherHistory)
-    pygame.draw.lines(screen, COLORS["ember"],False,histToPoints(otherHistory, yBaseLine),2)
+    pygame.draw.lines(screen, COLORS["tide"],False,histToPoints(otherHistory, yBaseLine),2)
 
 def drawUserWave(bpm, yBaseLine, offset):
     global userHistory
@@ -156,7 +156,7 @@ def beatShape(phase):
 previousBeat = -1
 def checkThump(bpm, offset):
     global previousBeat
-    period = bpm/60
+    period = 60/bpm
     curBeat = (time.time()-offset) // period
     if curBeat > previousBeat:
         previousBeat = curBeat
@@ -190,6 +190,9 @@ currentEnticerNum = -1
 currentEnticingMessage = ""
 nextEnticer()
 
+#stage 2 setup
+wavestart = time.time() #only important for debug mode
+
 #stage 1 setup
 interactionStartTime = 0
 stage1Length = 10
@@ -210,7 +213,8 @@ while stage >= 0:
                 curHeartRate = 90
             else:
                 curHeartRate = 0
-
+        elif event.type == pygame.KEYDOWN and event.key == pygame.K_RIGHT and TESTING_MODE:
+            stage+=1
     #cap framerate
     clock.tick(60)
 
@@ -241,11 +245,14 @@ while stage >= 0:
         draw_centered_lines(screen,TEXT["openings"], screen.get_height() // 2)
         if time.time()-stage1Length-interactionStartTime >= 0:
             stage = 2
+            wavestart = time.time()
+            previousBeat = -1
+
     #stage 2, draw prev heartbeat
     elif stage == 2:
-        drawUserWave(curHeartRate,screen.get_height() // 3, 0)
-        drawOtherWave(log[-1],(screen.get_height // 3)*2,0)
-        checkThump(log[-1],0)
+        drawUserWave(curHeartRate,screen.get_height() // 3, wavestart)
+        drawOtherWave(log[-1]["bpm"],(screen.get_height() // 3)*2,wavestart)
+        checkThump(log[-1]["bpm"],0)
             
     
     #--------------------------------
