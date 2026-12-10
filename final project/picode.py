@@ -210,12 +210,16 @@ currentEnticerNum = -1
 currentEnticingMessage = ""
 nextEnticer()
 
+#stage 4 setup
+mostSimEntry = log[0] #entry in log of most similar heartbeat
+textRenderedStage4 = False
+
 #stage 3 setup
-mostDifEntry = log[0] #index in log of most different heartbeat
+mostDifEntry = log[0] #entry in log of most different heartbeat
 textRenderedStage3 = False
 
 #stage 2 setup
-wavestart = time.time() #only important for debug mode
+wavestart = time.time()
 textRenderedStage2=False
 STAGELEN = 10 #10 seconds per stage
 
@@ -270,6 +274,8 @@ while stage >= 0:
         for i in TEXT["openings"]:
             i.set_alpha(fadeAlpha(time.time()-interactionStartTime, stage1Length))
         draw_centered_lines(screen,TEXT["openings"], screen.get_height() // 2)
+
+        #Go to next stage
         if time.time()-stage1Length-interactionStartTime >= 0:
             stage = 2
             wavestart = time.time()
@@ -293,19 +299,22 @@ while stage >= 0:
         screen.blit(prevHeartbeatText,prevHeartbeatText.get_rect(midtop=(screen.get_width() * (4/5), screen.get_height() * (9/10) )))
 
         checkThump(log[-1]["bpm"],wavestart)
-        if(time.time()-wavestart > 8):
+
+        #Go to next stage
+        if(time.time()-wavestart > STAGELEN):
             stage = 3
             otherHistory = [0]*HISTORY_LEN # reset history so line doesnt continue
+            previousBeat = -1 #reset previous beat to keep thumps in line
             for i in log:
                 if abs(curHeartRate - i["bpm"]) > abs(curHeartRate - mostDifEntry["bpm"]):
                     mostDifEntry = i
             wavestart = time.time()
 
-    #stage 3 most different hearbeat
+    #stage 3 most different heartbeat
     elif stage == 3:
         if not textRenderedStage3:
             yourHeartbeatText=tinyColdFont.render("Your Heartbeat: " + str(curHeartRate), True, COLORS["ember"])
-            prevHeartbeatText=tinyColdFont.render("Most Different Hearbeat: " +str(mostDifEntry["bpm"]), True, COLORS["tide"])
+            prevHeartbeatText=tinyColdFont.render("Most Different Heartbeat: " +str(mostDifEntry["bpm"]), True, COLORS["tide"])
             textRenderedStage3 = True
 
         #draw the text and waves and edge fade. Waves get faded, text does not
@@ -318,8 +327,35 @@ while stage >= 0:
         screen.blit(prevHeartbeatText,prevHeartbeatText.get_rect(midtop=(screen.get_width() * (4/5), screen.get_height() * (9/10) )))
 
         #check to see if we need to thump
-        checkThump(log[-1]["bpm"],wavestart)
+        checkThump(mostDifEntry["bpm"],wavestart)
+
+        #Go to next stage
+        if(time.time()-wavestart > STAGELEN):
+            stage = 4
+            otherHistory = [0]*HISTORY_LEN # reset history so line doesnt continue
+            previousBeat = -1 #reset previous beat to keep thumps in line
+            for i in log:
+                if abs(curHeartRate - i["bpm"]) < abs(curHeartRate - mostDifEntry["bpm"]):
+                    mostSimEntry = i
+            wavestart = time.time()
+    #stage 4, most similar heartbeat
+    elif stage == 4:
+        if not textRenderedStage4:
+            yourHeartbeatText=tinyColdFont.render("Your Heartbeat: " + str(curHeartRate), True, COLORS["ember"])
+            prevHeartbeatText=tinyColdFont.render("Most Similar Heartbeat: " +str(mostSimEntry["bpm"]), True, COLORS["tide"])
+            textRenderedStage4 = True
+
+        #draw the text and waves and edge fade. Waves get faded, text does not
+        a= fadeAlpha(time.time()-wavestart, STAGELEN)/255
+        drawUserWave(curHeartRate,screen.get_height() // 3, wavestart)
+        drawOtherWave(mostSimEntry["bpm"],(screen.get_height() // 3)*2,wavestart,a)
+        screen.blit(EDGE_FADE, (0,0))
+
+        screen.blit(yourHeartbeatText,yourHeartbeatText.get_rect(midtop=(screen.get_width() // 5, screen.get_height() // 10)))
+        screen.blit(prevHeartbeatText,prevHeartbeatText.get_rect(midtop=(screen.get_width() * (4/5), screen.get_height() * (9/10) )))
     
+        #check to see if we need to thump
+        checkThump(mostSimEntry["bpm"],wavestart)
 
     #display pygame drawings
     pygame.display.flip()
