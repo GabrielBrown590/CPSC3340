@@ -79,7 +79,9 @@ TEXT = {
     smallerwarmFont.render("Studies have found that the heartbeats of potential friends often fall into step", True, COLORS["paper"]),
     smallerwarmFont.render("Let's find the heartbeat that keeps time most like yours", True, COLORS["paper"])],
     "stage5Text":[warmFont.render("Your heartbeat twin was found", True, COLORS["paper"]),
-                  warmFont.render("here's the data:", True, COLORS["paper"])]
+                  warmFont.render("here's their heartbeat:", True, COLORS["paper"])],
+    "stage6Text":[tinyColdFont.render("Your heartbeat diagram", True, COLORS["paper"]),
+                  tinyColdFont.render("Your heartbeat twin's heatbeat diagram", True, COLORS["paper"])]
 }  
 
 #----------
@@ -194,6 +196,37 @@ def fadedColor(name, a):
     return pygame.Color(COLORS["night"]).lerp(pygame.Color(COLORS[name]), a)
 
 #----------------------------------------
+
+#diagram stuff
+#---------------
+def bloomPoints(intervals, cx, cy, scale=0.075, k=0.5, smooth=8):
+    n = len(intervals)
+    mean = sum(intervals) / n
+    baseR = mean * scale                                   # overall size from tempo
+    radii = [baseR + (iv - mean) * k for iv in intervals]  # one spoke per beat
+
+    tips = []
+    for i, r in enumerate(radii):
+        angle = -math.pi / 2 + 2 * math.pi * i / n         # start at the top
+        tips.append((cx + r * math.cos(angle), cy + r * math.sin(angle)))
+
+    outline = []
+    for j in range(n * smooth):
+        t = j / smooth                                     # position between spokes
+        i, f = int(t), t - int(t)
+        f = (1 - math.cos(f * math.pi)) / 2                # ease between neighbours
+        r = radii[i] * (1 - f) + radii[(i + 1) % n] * f
+        angle = -math.pi / 2 + 2 * math.pi * t / n
+        outline.append((cx + r * math.cos(angle), cy + r * math.sin(angle)))
+
+    return tips, outline  
+def drawBloom(intervals, x, y, color, a, scale = 0.2, k = 1.2):
+    tips, outline = bloomPoints(intervals, x, y, scale, k)
+    for i in tips:
+        pygame.draw.line(screen, fadedColor(color,0.3 * a), (x,y), i)
+    pygame.draw.aalines(screen, fadedColor(color, 0.3*a), True, outline)
+#-----------------
+
 
 def resetForNextUser():
     global timeOfLastEnticingMessage, stage, log,curHeartRate, userIntervals,\
@@ -351,7 +384,7 @@ while stage >= 0:
         #check to see if we need to thump
         checkThump(mostDifEntry["bpm"],wavestart)
 
-        #Go to next stage
+                #Go to next stage
         if(time.time()-wavestart > STAGELEN):
             stage = 4
             otherHistory = [0]*HISTORY_LEN # reset history so line doesnt continue
@@ -361,19 +394,33 @@ while stage >= 0:
                     mostSimEntry = i
             wavestart = time.time()
     #end of stage 3
-    #stage 4, most similar heartbeat
+    #stage 4, introduce user to heartbeat twin
     elif stage == 4:
+        for i in TEXT["stage5Text"]:
+            i.set_alpha(fadeAlpha(time.time()-wavestart, 6))
+        draw_centered_lines(screen,TEXT["stage5Text"], screen.get_height() // 2)
+
+        if(time.time()-wavestart > 6):
+                    stage = 5
+                    wavestart = time.time()
+    #end of stage 4
+    #stage 5, most similar heartbeat
+    elif stage == 5:
         if not textRenderedStage4:
             yourHeartbeatText=tinyColdFont.render("Your Heartbeat: " + str(visitorBPM), True, COLORS["ember"])
             prevHeartbeatText=tinyColdFont.render("Most Similar Heartbeat: " +str(mostSimEntry["bpm"]), True, COLORS["tide"])
             textRenderedStage4 = True
 
         #draw the text and waves and edge fade. Waves get faded, text does not
-        a= fadeAlpha(time.time()-wavestart, STAGELEN)/255
-        drawUserWave(visitorBPM,screen.get_height() // 3, wavestart)
-        drawOtherWave(mostSimEntry["bpm"],(screen.get_height() // 3)*2,wavestart,a)
+        elapsed = time.time() - wavestart
+        a = fadeAlpha(elapsed, STAGELEN) / 255   
+        aOut = max(0, min(1, (STAGELEN - elapsed) / FADE))  
+        drawUserWave(visitorBPM, screen.get_height() // 3, wavestart, aOut)
+        drawOtherWave(mostSimEntry["bpm"], (screen.get_height() // 3) * 2, wavestart, a)
         screen.blit(EDGE_FADE, (0,0))
 
+        yourHeartbeatText.set_alpha(int(aOut * 255))
+        prevHeartbeatText.set_alpha(int(a * 255))
         screen.blit(yourHeartbeatText,yourHeartbeatText.get_rect(midtop=(screen.get_width() // 5, screen.get_height() // 10)))
         screen.blit(prevHeartbeatText,prevHeartbeatText.get_rect(midtop=(screen.get_width() * (4/5), screen.get_height() * (9/10) )))
     
@@ -381,22 +428,21 @@ while stage >= 0:
         checkThump(mostSimEntry["bpm"],wavestart)
         
         if(time.time()-wavestart > STAGELEN):
-                    stage = 5
-                    wavestart = time.time()
-        #end of stage 4
-        #stage 5, introduce user to heartbeat twin
-    elif stage == 5:
-        for i in TEXT["stage5Text"]:
-            i.set_alpha(fadeAlpha(time.time()-wavestart, stage1Length))
-        draw_centered_lines(screen,TEXT["stage5Text"], screen.get_height() // 2)
-
-        if(time.time()-wavestart > 6):
                     stage = 6
                     wavestart = time.time()
     #end of stage 5
     #stage 6, show twin info
     elif stage == 6:
-        continue
+        #a controls the fading in of the graphs and text
+        a = min(1, (time.time() - wavestart) / FADE)
+        drawBloom(userIntervals, screen.get_width()/3, screen.get_height()/2, "ember", a)
+        drawBloom(mostSimEntry["intervals"], 2*screen.get_width()/3, screen.get_height()/2, "tide", a)
+        for label in TEXT["stage6Text"]:
+                    label.set_alpha(int(a * 255))
+        screen.blit(TEXT["stage6Text"][0],TEXT["stage6Text"][0].get_rect(midtop=(screen.get_width() * (1/3), screen.get_height() * (4/5) )))
+        screen.blit(TEXT["stage6Text"][1],TEXT["stage6Text"][1].get_rect(midtop=(screen.get_width() * (2/3), screen.get_height() * (4/5) )))
+        
+
     #display pygame drawings
     pygame.display.flip()
 pygame.quit()
