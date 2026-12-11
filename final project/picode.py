@@ -2,6 +2,11 @@ import json, serial, time, math, random
 import hashlib #used to create codes for each user
 import pygame
 from pathlib import Path
+from escpos.printer import Usb, Serial
+from PIL import Image, ImageDraw, ImageFont
+import threading #needed to multithread the printing
+import sys #needed to connect to the printer
+
 
 
 
@@ -225,8 +230,47 @@ def drawBloom(intervals, x, y, color, a, scale = 0.2, k = 1.2):
     for i in tips:
         pygame.draw.line(screen, fadedColor(color,0.3 * a), (x,y), i)
     pygame.draw.aalines(screen, fadedColor(color, 0.3*a), True, outline)
-#-----------------
 
+
+def makeReceipt(visitorBpm, userIntervals, twin):
+    W = 384                                         # 58 mm paper; use 576 for 80 mm
+    img = Image.new("1", (W, 700), 1)               # black and white, white background
+    d = ImageDraw.Draw(img)
+    serif = ImageFont.truetype(str(FONTS / "EBGaramond-Regular.ttf"), 30)
+    mono  = ImageFont.truetype(str(FONTS / "IBMPlexMono-Regular.ttf"), 18)
+
+    d.text((W / 2, 20), "Heartbeat Twin", font=serif, fill=0, anchor="mt")
+
+    # two blooms side by side, using the same bloomPoints() as the screen
+    for cx, iv in ((W * 0.28, userIntervals), (W * 0.72, twin["intervals"])):
+        tips, outline = bloomPoints(iv, cx, 200, scale=0.1, k=0.6)
+        for t in tips:
+            d.line([(cx, 200), t], fill=0, width=1)
+        d.line(outline + [outline[0]], fill=0, width=2)
+
+    d.text((20, 340), f"YOUR HEART     {visitorBpm} BPM", font=mono, fill=0)
+    d.text((20, 370), f"YOUR TWIN      #{twin['id']}  {twin['bpm']} BPM", font=mono, fill=0)
+    d.text((20, 400), f"{abs(visitorBpm - twin['bpm'])} beats per minute apart", font=mono, fill=0)
+    d.text((W / 2, 460), "After Konvalinka et al. 2011", font=mono, fill=0, anchor="mt")
+    return img
+import threading
+
+def connectPrinter():
+    if sys.platform == "win32":
+        from escpos.printer import Win32Raw
+        return Win32Raw("Generic / Text Only")       # must exactly match the name in Settings
+    return Usb(0x0416, 0x5011)
+
+def printReceipt(visitorBpm, userIntervals, twin):
+    img = makeReceipt(visitorBpm, userIntervals, twin)
+    try:
+        p = connectPrinter()
+        p.image(img)
+        p.ln(4)
+        p.close()                               # ends the job so it actually prints
+    except Exception as e:
+        print("Print failed:", e)
+        img.save(Path(__file__).parent / "receipt_failed.png")          # so you can still see what it would have printed
 
 def resetForNextUser():
     global timeOfLastEnticingMessage, stage, log,curHeartRate, userIntervals,\
@@ -258,6 +302,9 @@ timeOfLastEnticingMessage = time.time()
 currentEnticerNum = -1
 currentEnticingMessage = ""
 nextEnticer()
+
+#stage 6 setup
+startedPrint= False
 
 #stage 4 setup
 mostSimEntry = log[0] #entry in log of most similar heartbeat
@@ -428,6 +475,8 @@ while stage >= 0:
         checkThump(mostSimEntry["bpm"],wavestart)
         
         if(time.time()-wavestart > STAGELEN):
+                    if not startedPrint:
+                        threading.Thread(target=printReceipt, args=(visitorBPM, list(userIntervals), mostSimEntry), daemon=True).start() #multithread to make sure it doesnt freeze us
                     stage = 6
                     wavestart = time.time()
     #end of stage 5
