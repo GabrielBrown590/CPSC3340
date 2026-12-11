@@ -1,4 +1,5 @@
-import json, serial, time, math
+import json, serial, time, math, random
+import hashlib #used to create codes for each user
 import pygame
 from pathlib import Path
 
@@ -11,7 +12,7 @@ TESTING_MODE = True
 
 ser = None
 if not TESTING_MODE:
-    serial.Serial('/dev/ttyUSB0', 9600, timeout=0.05)
+    ser = serial.Serial('/dev/ttyUSB0', 9600, timeout=0.01)
 
 #pygame initialization
 pygame.init()
@@ -76,18 +77,27 @@ TEXT = {
     ],
     "openings":[
     smallerwarmFont.render("Studies have found that the heartbeats of potential friends often fall into step", True, COLORS["paper"]),
-    smallerwarmFont.render("Let's find the heartbeat that keeps time most like yours", True, COLORS["paper"])]
+    smallerwarmFont.render("Let's find the heartbeat that keeps time most like yours", True, COLORS["paper"])],
+    "stage5Text":[warmFont.render("Your heartbeat twin was found", True, COLORS["paper"]),
+                  warmFont.render("here's the data:", True, COLORS["paper"])]
 }  
 
 #----------
 
 
 def readHeartRate():
-    global curHeartRate
-    try:
-        return int(ser.readline(timeout = 0).decode("ascii", errors="ignore"))
-    except:
-        return curHeartRate
+    global curHeartRate, userIntervals, stage
+    while ser.in_waiting:
+        try:
+             serLine = ser.readline().decode("ascii", errors="ignore").strip().split(" ")
+             curHeartRate = int(serLine[0])
+             if stage == 1:
+                for i in range(len(userIntervals)):
+                    if userIntervals[i] == 0:
+                        userIntervals[i] = int(serLine[1])
+                        break                     
+        except:
+            return
 
 
 def writeRhythm(bpm):
@@ -186,17 +196,23 @@ def fadedColor(name, a):
 #----------------------------------------
 
 def resetForNextUser():
-    global timeOfLastEnticingMessage, stage, log,curHeartRate
+    global timeOfLastEnticingMessage, stage, log,curHeartRate, userIntervals,\
+    textRenderedStage3, textRenderedStage2,textRenderedStage4,\
+    userHistory, otherHistory, previousBeat
 
     #save user to log
-    logEntry = {"id":len(log)+1,"code":"TBD", "bpm":curHeartRate}
+    logEntry = {"id":len(log)+1,"intervals":list(userIntervals), "bpm":visitorBPM}
     log.append(logEntry)
     saveVisitor(logEntry)
     
     #reset stage vars
+    userIntervals = [0]* 16
     timeOfLastEnticingMessage = time.time()
     stage = 0
-
+    textRenderedStage3 = textRenderedStage2 = textRenderedStage4 = False
+    userHistory = [0]*HISTORY_LEN
+    otherHistory = [0]*HISTORY_LEN
+    previousBeat = -1
     
 
 def customQuit():
@@ -227,10 +243,12 @@ STAGELEN = 10 #10 seconds per stage
 #stage 1 setup
 interactionStartTime = 0
 stage1Length = 10
+visitorBPM=0
 
 #Main Loop
 stage = 0
 curHeartRate = 0
+userIntervals = [0]* 16
 while stage >= 0:
     #pygame stuff
     #-------------------------
@@ -240,8 +258,10 @@ while stage >= 0:
             customQuit()
             continue
         elif event.type == pygame.KEYDOWN and event.key == pygame.K_SPACE and TESTING_MODE:
+            userIntervals = [round(random.gauss(667, 25)) for _ in range(16)]
             if curHeartRate == 0:
                 curHeartRate = 90
+                visitorBPM = 90
             else:
                 curHeartRate = 0
         elif event.type == pygame.KEYDOWN and event.key == pygame.K_RIGHT and TESTING_MODE:
@@ -255,8 +275,7 @@ while stage >= 0:
     
     #read heartrate if not in testing mode
     if not TESTING_MODE:
-        curHeartRate = readHeartRate()
-
+        readHeartRate()
     #stage 0, entice user
     if stage == 0:
         #check if we need to begin an interaction
@@ -274,24 +293,27 @@ while stage >= 0:
         for i in TEXT["openings"]:
             i.set_alpha(fadeAlpha(time.time()-interactionStartTime, stage1Length))
         draw_centered_lines(screen,TEXT["openings"], screen.get_height() // 2)
+        
+
 
         #Go to next stage
         if time.time()-stage1Length-interactionStartTime >= 0:
             stage = 2
             wavestart = time.time()
             previousBeat = -1
-
+            visitorBPM = curHeartRate
+    #end of stage 1
     #stage 2, draw prev heartbeat
     elif stage == 2:
         #render the text on stage load
         if not textRenderedStage2:
-            yourHeartbeatText=tinyColdFont.render("Your Heartbeat: " + str(curHeartRate), True, COLORS["ember"])
+            yourHeartbeatText=tinyColdFont.render("Your Heartbeat: " + str(visitorBPM), True, COLORS["ember"])
             prevHeartbeatText=tinyColdFont.render("Previous User's heartbeat: " +str(log[-1]["bpm"]), True, COLORS["tide"])
             textRenderedStage2 = True
         
         #draw the text and waves and edge fade. Waves get faded, text does not
         a= fadeAlpha(time.time()-wavestart, STAGELEN)/255
-        drawUserWave(curHeartRate,screen.get_height() // 3, wavestart)
+        drawUserWave(visitorBPM,screen.get_height() // 3, wavestart)
         drawOtherWave(log[-1]["bpm"],(screen.get_height() // 3)*2,wavestart, a)
         screen.blit(EDGE_FADE, (0,0))
 
@@ -306,20 +328,20 @@ while stage >= 0:
             otherHistory = [0]*HISTORY_LEN # reset history so line doesnt continue
             previousBeat = -1 #reset previous beat to keep thumps in line
             for i in log:
-                if abs(curHeartRate - i["bpm"]) > abs(curHeartRate - mostDifEntry["bpm"]):
+                if abs(visitorBPM - i["bpm"]) > abs(visitorBPM - mostDifEntry["bpm"]):
                     mostDifEntry = i
             wavestart = time.time()
-
+    #end of stage 2
     #stage 3 most different heartbeat
     elif stage == 3:
         if not textRenderedStage3:
-            yourHeartbeatText=tinyColdFont.render("Your Heartbeat: " + str(curHeartRate), True, COLORS["ember"])
+            yourHeartbeatText=tinyColdFont.render("Your Heartbeat: " + str(visitorBPM), True, COLORS["ember"])
             prevHeartbeatText=tinyColdFont.render("Most Different Heartbeat: " +str(mostDifEntry["bpm"]), True, COLORS["tide"])
             textRenderedStage3 = True
 
         #draw the text and waves and edge fade. Waves get faded, text does not
         a= fadeAlpha(time.time()-wavestart, STAGELEN)/255
-        drawUserWave(curHeartRate,screen.get_height() // 3, wavestart)
+        drawUserWave(visitorBPM,screen.get_height() // 3, wavestart)
         drawOtherWave(mostDifEntry["bpm"],(screen.get_height() // 3)*2,wavestart,a)
         screen.blit(EDGE_FADE, (0,0))
 
@@ -335,19 +357,20 @@ while stage >= 0:
             otherHistory = [0]*HISTORY_LEN # reset history so line doesnt continue
             previousBeat = -1 #reset previous beat to keep thumps in line
             for i in log:
-                if abs(curHeartRate - i["bpm"]) < abs(curHeartRate - mostDifEntry["bpm"]):
+                if abs(visitorBPM - i["bpm"]) < abs(visitorBPM - mostSimEntry["bpm"]):
                     mostSimEntry = i
             wavestart = time.time()
+    #end of stage 3
     #stage 4, most similar heartbeat
     elif stage == 4:
         if not textRenderedStage4:
-            yourHeartbeatText=tinyColdFont.render("Your Heartbeat: " + str(curHeartRate), True, COLORS["ember"])
+            yourHeartbeatText=tinyColdFont.render("Your Heartbeat: " + str(visitorBPM), True, COLORS["ember"])
             prevHeartbeatText=tinyColdFont.render("Most Similar Heartbeat: " +str(mostSimEntry["bpm"]), True, COLORS["tide"])
             textRenderedStage4 = True
 
         #draw the text and waves and edge fade. Waves get faded, text does not
         a= fadeAlpha(time.time()-wavestart, STAGELEN)/255
-        drawUserWave(curHeartRate,screen.get_height() // 3, wavestart)
+        drawUserWave(visitorBPM,screen.get_height() // 3, wavestart)
         drawOtherWave(mostSimEntry["bpm"],(screen.get_height() // 3)*2,wavestart,a)
         screen.blit(EDGE_FADE, (0,0))
 
@@ -356,7 +379,24 @@ while stage >= 0:
     
         #check to see if we need to thump
         checkThump(mostSimEntry["bpm"],wavestart)
+        
+        if(time.time()-wavestart > STAGELEN):
+                    stage = 5
+                    wavestart = time.time()
+        #end of stage 4
+        #stage 5, introduce user to heartbeat twin
+    elif stage == 5:
+        for i in TEXT["stage5Text"]:
+            i.set_alpha(fadeAlpha(time.time()-wavestart, stage1Length))
+        draw_centered_lines(screen,TEXT["stage5Text"], screen.get_height() // 2)
 
+        if(time.time()-wavestart > 6):
+                    stage = 6
+                    wavestart = time.time()
+    #end of stage 5
+    #stage 6, show twin info
+    elif stage == 6:
+        continue
     #display pygame drawings
     pygame.display.flip()
 pygame.quit()
