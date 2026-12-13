@@ -60,6 +60,10 @@ tinyColdFont = pygame.font.Font(FONTS / "IBMPlexMono-Regular.ttf", 20)
 #load and save log as dictionary
 def saveVisitor(entry):
     with open(LOGFILE, "a") as f:
+        #make sure there is a \n character at end of file(otherwise weird things happen)
+        if LOGFILE.stat().st_size > 0 and not LOGFILE.read_text().endswith("\n"):
+            f.write("\n")
+        #write user's log
         f.write(json.dumps(entry) + "\n")
 
 def loadLog():
@@ -96,6 +100,8 @@ TEXT = {
 #----------
 
 numValidContinuousBeats = 0
+lastIBI = 0 # last interval we kept
+rejectsInARow = 0
 def readHeartRate():
     global curHeartRate, userIntervals, stage, numValidContinuousBeats,userHandOffPlate
     while ser.in_waiting:
@@ -106,10 +112,17 @@ def readHeartRate():
             if int(serLine[0]) > 40 and int(serLine[0]) <180: #valid heartbeat
                 numValidContinuousBeats+=1
                 if stage == 1:
-                    for i in range(len(userIntervals)):
-                        if userIntervals[i] == 0:
-                            userIntervals[i] = int(serLine[1])
-                            break       
+                    ibi = int(serLine[1])
+                    jumpy = lastIBI > 0 and abs(ibi - lastIBI) > 0.3 * lastIBI #true if the interval was > a 30% change because this was prob from finger moving or something
+                    if jumpy and rejectsInARow < 3:
+                        rejectsInARow += 1 # skip this beat
+                    else:
+                        rejectsInARow = 0
+                        lastIBI = ibi
+                        for i in range(len(userIntervals)):
+                            if userIntervals[i] == 0:
+                                userIntervals[i] = ibi
+                                break       
             else:
                 numValidContinuousBeats = 0
             curHeartRate = int(serLine[0])
