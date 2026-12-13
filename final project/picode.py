@@ -1,11 +1,11 @@
 import json, serial, time, math, random
-import hashlib #used to create codes for each user
 import pygame
 from pathlib import Path
 from escpos.printer import Usb, Serial
 from PIL import Image, ImageDraw, ImageFont
 import threading #needed to multithread the printing
 import sys #needed to connect to the printer
+from statistics import median
 
 
 
@@ -13,11 +13,15 @@ import sys #needed to connect to the printer
 
 #startup
 #-------
-TESTING_MODE = True
+TESTING_MODE = False
 
+#open serial port
 ser = None
 if not TESTING_MODE:
-    ser = serial.Serial('/dev/ttyUSB0', 9600, timeout=0.01)
+    PORT = "COM4" if sys.platform == "win32" else "/dev/ttyUSB0"
+    ser = serial.Serial(PORT, 9600, timeout=0.01)
+    time.sleep(2)              # let the ESP32 finish rebooting
+    ser.reset_input_buffer()   # throw away whatever it printed
 
 #pygame initialization
 pygame.init()
@@ -86,29 +90,33 @@ TEXT = {
     "stage5Text":[warmFont.render("Your heartbeat twin was found", True, COLORS["paper"]),
                   warmFont.render("here's their heartbeat:", True, COLORS["paper"])],
     "stage6Text":[tinyColdFont.render("Your heartbeat diagram", True, COLORS["paper"]),
-                  tinyColdFont.render("Your heartbeat twin's heatbeat diagram", True, COLORS["paper"])]
+                  tinyColdFont.render("Your heartbeat twin's heartbeat diagram", True, COLORS["paper"])]
 }  
 
 #----------
 
-
+numValidContinuousBeats = 0
 def readHeartRate():
-    global curHeartRate, userIntervals, stage
+    global curHeartRate, userIntervals, stage, numValidContinuousBeats,userHandOffPlate
     while ser.in_waiting:
         try:
-             serLine = ser.readline().decode("ascii", errors="ignore").strip().split(" ")
-             curHeartRate = int(serLine[0])
-             if stage == 1:
-                for i in range(len(userIntervals)):
-                    if userIntervals[i] == 0:
-                        userIntervals[i] = int(serLine[1])
-                        break                     
+            serLine = ser.readline().decode("ascii", errors="ignore").strip().split(" ")
+            if int(serLine[0]) == 0:
+                userHandOffPlate = True
+            if int(serLine[0]) > 40 and int(serLine[0]) <180: #valid heartbeat
+                numValidContinuousBeats+=1
+                if stage == 1:
+                    for i in range(len(userIntervals)):
+                        if userIntervals[i] == 0:
+                            userIntervals[i] = int(serLine[1])
+                            break       
+            else:
+                numValidContinuousBeats = 0
+            curHeartRate = int(serLine[0])
+                           
         except:
             return
 
-
-def writeRhythm(bpm):
-    ser.write(bpm.to_bytes(2,byteorder ="big"))
 
 def draw_centered_lines(screen, lines, center_y, gap=10):
     total = sum(s.get_height() for s in lines) + gap * (len(lines) - 1)
@@ -118,11 +126,6 @@ def draw_centered_lines(screen, lines, center_y, gap=10):
         screen.blit(s, rect)
         y += s.get_height() + gap
     
-    
-def endInteraction():
-    #TODO print end interation stuff here
-    return
-
 
 FADE = 1.5   # seconds to fade in or out
 SHOW = 8     # seconds each message lasts, fades included
@@ -163,6 +166,10 @@ def drawUserWave(bpm, yBaseLine, offset,a=1):
 
 #takes a bpm and offset and returns a history
 def createWave(bpm, offset, history):
+    #if createwave gets sent bad data
+    if bpm <= 0:
+        return history
+    
     period = 60/bpm
     secondsIntoBeat = (time.time()-offset)%period
     phase = secondsIntoBeat / period
@@ -189,12 +196,17 @@ def beatShape(phase):
 previousBeat = -1
 def checkThump(bpm, offset):
     global previousBeat
+    
+    #if checkthump gets sent bad data
+    if bpm <= 0:
+        return
+    
     period = 60/bpm
     curBeat = (time.time()-offset) // period
     if curBeat > previousBeat:
         previousBeat = curBeat
         if not TESTING_MODE:
-            ser.write(b"THUMP")
+            ser.write(b"T")
 
 #helper that returns a color faded by a%(0-1)
 def fadedColor(name, a):
@@ -272,10 +284,11 @@ def printReceipt(visitorBpm, userIntervals, twin):
         print("Print failed:", e)
         img.save(Path(__file__).parent / "receipt_failed.png")          # so you can still see what it would have printed
 
+userHandOffPlate = True
 def resetForNextUser():
     global timeOfLastEnticingMessage, stage, log,curHeartRate, userIntervals,\
     textRenderedStage3, textRenderedStage2,textRenderedStage4,\
-    userHistory, otherHistory, previousBeat
+    userHistory, otherHistory, previousBeat, numValidContinuousBeats, userHandOffPlate
 
     #save user to log
     logEntry = {"id":len(log)+1,"intervals":list(userIntervals), "bpm":visitorBPM}
@@ -283,6 +296,7 @@ def resetForNextUser():
     saveVisitor(logEntry)
     
     #reset stage vars
+    numValidContinuousBeats = 0
     userIntervals = [0]* 16
     timeOfLastEnticingMessage = time.time()
     stage = 0
@@ -290,6 +304,9 @@ def resetForNextUser():
     userHistory = [0]*HISTORY_LEN
     otherHistory = [0]*HISTORY_LEN
     previousBeat = -1
+
+    #after we finish we dont want to start again until user has actually left
+    userHandOffPlate = False
     
 
 def customQuit():
@@ -302,9 +319,6 @@ timeOfLastEnticingMessage = time.time()
 currentEnticerNum = -1
 currentEnticingMessage = ""
 nextEnticer()
-
-#stage 6 setup
-startedPrint= False
 
 #stage 4 setup
 mostSimEntry = log[0] #entry in log of most similar heartbeat
@@ -359,7 +373,7 @@ while stage >= 0:
     #stage 0, entice user
     if stage == 0:
         #check if we need to begin an interaction
-        if curHeartRate > 5:
+        if numValidContinuousBeats > 3 and userHandOffPlate:
             interactionStartTime = time.time()
             stage = 1
         #otherwise see if we need to change the enticing message
@@ -373,15 +387,19 @@ while stage >= 0:
         for i in TEXT["openings"]:
             i.set_alpha(fadeAlpha(time.time()-interactionStartTime, stage1Length))
         draw_centered_lines(screen,TEXT["openings"], screen.get_height() // 2)
-        
+
+        if curHeartRate == 0: #user left
+            stage = 0
+            userIntervals = [0] * 16
+            timeOfLastEnticingMessage = time.time()
 
 
         #Go to next stage
-        if time.time()-stage1Length-interactionStartTime >= 0:
+        if time.time()-stage1Length-interactionStartTime >= 0 and 0 not in userIntervals:
             stage = 2
             wavestart = time.time()
             previousBeat = -1
-            visitorBPM = curHeartRate
+            visitorBPM = round(60000 / median(userIntervals))
     #end of stage 1
     #stage 2, draw prev heartbeat
     elif stage == 2:
@@ -475,8 +493,7 @@ while stage >= 0:
         checkThump(mostSimEntry["bpm"],wavestart)
         
         if(time.time()-wavestart > STAGELEN):
-                    if not startedPrint:
-                        threading.Thread(target=printReceipt, args=(visitorBPM, list(userIntervals), mostSimEntry), daemon=True).start() #multithread to make sure it doesnt freeze us
+                    threading.Thread(target=printReceipt, args=(visitorBPM, list(userIntervals), mostSimEntry), daemon=True).start() #multithread to make sure it doesnt freeze us
                     stage = 6
                     wavestart = time.time()
     #end of stage 5
@@ -490,7 +507,8 @@ while stage >= 0:
                     label.set_alpha(int(a * 255))
         screen.blit(TEXT["stage6Text"][0],TEXT["stage6Text"][0].get_rect(midtop=(screen.get_width() * (1/3), screen.get_height() * (4/5) )))
         screen.blit(TEXT["stage6Text"][1],TEXT["stage6Text"][1].get_rect(midtop=(screen.get_width() * (2/3), screen.get_height() * (4/5) )))
-        
+        if time.time()-wavestart > 15:
+            resetForNextUser()
 
     #display pygame drawings
     pygame.display.flip()
