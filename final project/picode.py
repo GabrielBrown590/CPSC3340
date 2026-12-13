@@ -103,7 +103,7 @@ numValidContinuousBeats = 0
 lastIBI = 0 # last interval we kept
 rejectsInARow = 0
 def readHeartRate():
-    global curHeartRate, userIntervals, stage, numValidContinuousBeats,userHandOffPlate
+    global curHeartRate, userIntervals, stage, numValidContinuousBeats,userHandOffPlate, lastIBI, rejectsInARow
     while ser.in_waiting:
         try:
             serLine = ser.readline().decode("ascii", errors="ignore").strip().split(" ")
@@ -127,7 +127,7 @@ def readHeartRate():
                 numValidContinuousBeats = 0
             curHeartRate = int(serLine[0])
                            
-        except:
+        except (ValueError, IndexError): #bad sensor data
             return
 
 
