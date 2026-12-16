@@ -91,6 +91,7 @@ TEXT = {
     "openings":[
     smallerwarmFont.render("Studies have found that the heartbeats of potential friends often fall into step", True, COLORS["paper"]),
     smallerwarmFont.render("Let's find the heartbeat that keeps time most like yours", True, COLORS["paper"])],
+    "stage1.5Text":smallerwarmFont.render("Listening...", True, COLORS["paper"]),
     "stage5Text":[warmFont.render("Your heartbeat twin was found", True, COLORS["paper"]),
                   warmFont.render("here's their heartbeat:", True, COLORS["paper"])],
     "stage6Text":[tinyColdFont.render("Your heartbeat diagram", True, COLORS["paper"]),
@@ -111,7 +112,7 @@ def readHeartRate():
                 userHandOffPlate = True
             if int(serLine[0]) > 40 and int(serLine[0]) <180: #valid heartbeat
                 numValidContinuousBeats+=1
-                if stage == 1:
+                if stage == 1 or stage == 1.5:
                     ibi = int(serLine[1])
                     jumpy = lastIBI > 0 and abs(ibi - lastIBI) > 0.3 * lastIBI #true if the interval was > a 30% change because this was prob from finger moving or something
                     if jumpy and rejectsInARow < 3:
@@ -229,11 +230,14 @@ def fadedColor(name, a):
 
 #diagram stuff
 #---------------
-def bloomPoints(intervals, cx, cy, scale=0.075, k=0.5, smooth=8):
+def bloomPoints(intervals, cx, cy, scale=0.075, k=0.5, smooth=8, maxR = None):
     n = len(intervals)
     mean = sum(intervals) / n
     baseR = mean * scale                                   # overall size from tempo
     radii = [baseR + (iv - mean) * k for iv in intervals]  # one spoke per beat
+    if maxR and max(radii) > maxR:                          # shrink the whole bloom to fit
+        shrink = maxR / max(radii)
+        radii = [r * shrink for r in radii]
 
     tips = []
     for i, r in enumerate(radii):
@@ -258,25 +262,35 @@ def drawBloom(intervals, x, y, color, a, scale = 0.2, k = 1.2):
 
 
 def makeReceipt(visitorBpm, userIntervals, twin):
-    W = 384                                         # 58 mm paper; use 576 for 80 mm
-    img = Image.new("1", (W, 700), 1)               # black and white, white background
+    W = 384                                         # 58 mm paper
+    H = 520
+    img = Image.new("1", (W, H), 1)                 # black and white, white background
     d = ImageDraw.Draw(img)
     serif = ImageFont.truetype(str(FONTS / "EBGaramond-Regular.ttf"), 30)
     mono  = ImageFont.truetype(str(FONTS / "IBMPlexMono-Regular.ttf"), 18)
+    small = ImageFont.truetype(str(FONTS / "IBMPlexMono-Regular.ttf"), 16)
 
     d.text((W / 2, 20), "Heartbeat Twin", font=serif, fill=0, anchor="mt")
 
-    # two blooms side by side, using the same bloomPoints() as the screen
-    for cx, iv in ((W * 0.28, userIntervals), (W * 0.72, twin["intervals"])):
-        tips, outline = bloomPoints(iv, cx, 200, scale=0.1, k=0.6)
-        for t in tips:
-            d.line([(cx, 200), t], fill=0, width=1)
-        d.line(outline + [outline[0]], fill=0, width=2)
+    # each bloom gets its own box: centred at BLOOM_Y, never bigger than MAX_R
+    BLOOM_Y = 160
+    MAX_R = 70                                      # 70 px radius -> box from y 90 to 230
+    blooms = ((W * 0.27, userIntervals, "YOU"),
+              (W * 0.73, twin["intervals"], f"TWIN #{twin['id']}"))
 
-    d.text((20, 340), f"YOUR HEART     {visitorBpm} BPM", font=mono, fill=0)
-    d.text((20, 370), f"YOUR TWIN      #{twin['id']}  {twin['bpm']} BPM", font=mono, fill=0)
-    d.text((20, 400), f"{abs(visitorBpm - twin['bpm'])} beats per minute apart", font=mono, fill=0)
-    d.text((W / 2, 460), "After Konvalinka et al. 2011", font=mono, fill=0, anchor="mt")
+    for cx, iv, label in blooms:
+        tips, outline = bloomPoints(iv, cx, BLOOM_Y, scale=0.1, k=0.6, maxR=MAX_R)
+        for t in tips:
+            d.line([(cx, BLOOM_Y), t], fill=0, width=1)
+        d.line(outline + [outline[0]], fill=0, width=2)
+        d.text((cx, BLOOM_Y + MAX_R + 12), label, font=small, fill=0, anchor="mt")
+
+    # text starts below the labels, so nothing can overlap
+    y = BLOOM_Y + MAX_R + 50
+    d.text((20, y),      f"YOUR HEART     {visitorBpm} BPM", font=mono, fill=0)
+    d.text((20, y + 30), f"YOUR TWIN      #{twin['id']}  {twin['bpm']} BPM", font=mono, fill=0)
+    d.text((20, y + 60), f"{abs(visitorBpm - twin['bpm'])} beats per minute apart", font=mono, fill=0)
+    d.text((W / 2, y + 110), "After Konvalinka et al. 2011", font=mono, fill=0, anchor="mt")
     return img
 import threading
 
@@ -301,14 +315,17 @@ userHandOffPlate = True
 def resetForNextUser():
     global timeOfLastEnticingMessage, stage, log,curHeartRate, userIntervals,\
     textRenderedStage3, textRenderedStage2,textRenderedStage4,\
-    userHistory, otherHistory, previousBeat, numValidContinuousBeats, userHandOffPlate
+    userHistory, otherHistory, previousBeat, numValidContinuousBeats, userHandOffPlate, \
+    lastIBI, rejectsInARow
 
     #save user to log
-    logEntry = {"id":len(log)+1,"intervals":list(userIntervals), "bpm":visitorBPM}
+    logEntry = {"id":max(e["id"] for e in log) + 1,"intervals":list(userIntervals), "bpm":visitorBPM}
     log.append(logEntry)
     saveVisitor(logEntry)
     
     #reset stage vars
+    lastIBI = 0
+    rejectsInARow = 0
     numValidContinuousBeats = 0
     userIntervals = [0]* 16
     timeOfLastEnticingMessage = time.time()
@@ -372,7 +389,7 @@ while stage >= 0:
             else:
                 curHeartRate = 0
         elif event.type == pygame.KEYDOWN and event.key == pygame.K_RIGHT and TESTING_MODE:
-            stage+=1
+            stage=int(stage + 1)
     #cap framerate
     clock.tick(60)
 
@@ -386,7 +403,7 @@ while stage >= 0:
     #stage 0, entice user
     if stage == 0:
         #check if we need to begin an interaction
-        if numValidContinuousBeats > 3 and userHandOffPlate:
+        if numValidContinuousBeats >= 2 and userHandOffPlate:
             interactionStartTime = time.time()
             stage = 1
         #otherwise see if we need to change the enticing message
@@ -403,9 +420,15 @@ while stage >= 0:
 
         if curHeartRate == 0: #user left
             stage = 0
+            lastIBI = 0
+            rejectsInARow = 0
+
             userIntervals = [0] * 16
             timeOfLastEnticingMessage = time.time()
-
+        elif time.time()-stage1Length-interactionStartTime >= 0 and 0 in userIntervals:
+            stage = 1.5
+            previousBeat = -1
+            wavestart = time.time()
 
         #Go to next stage
         if time.time()-stage1Length-interactionStartTime >= 0 and 0 not in userIntervals:
@@ -414,6 +437,23 @@ while stage >= 0:
             previousBeat = -1
             visitorBPM = round(60000 / median(userIntervals))
     #end of stage 1
+    #stage 1.5, only if we still need to take more readings
+    elif stage == 1.5:
+        a = min(1, (time.time() - wavestart) / FADE)
+        TEXT["stage1.5Text"].set_alpha(int(a*255))
+        draw_centered_lines(screen, [TEXT["stage1.5Text"]], screen.get_height() // 2)
+        if curHeartRate == 0: #user left
+            stage = 0
+            lastIBI = 0
+            rejectsInARow = 0
+
+            userIntervals = [0] * 16
+            timeOfLastEnticingMessage = time.time()
+        elif 0 not in userIntervals:
+            stage = 2
+            wavestart = time.time()
+            previousBeat = -1
+            visitorBPM = round(60000 / median(userIntervals))
     #stage 2, draw prev heartbeat
     elif stage == 2:
         #render the text on stage load
@@ -520,7 +560,7 @@ while stage >= 0:
                     label.set_alpha(int(a * 255))
         screen.blit(TEXT["stage6Text"][0],TEXT["stage6Text"][0].get_rect(midtop=(screen.get_width() * (1/3), screen.get_height() * (4/5) )))
         screen.blit(TEXT["stage6Text"][1],TEXT["stage6Text"][1].get_rect(midtop=(screen.get_width() * (2/3), screen.get_height() * (4/5) )))
-        if time.time()-wavestart > 15:
+        if time.time()-wavestart > 10:
             resetForNextUser()
 
     #display pygame drawings

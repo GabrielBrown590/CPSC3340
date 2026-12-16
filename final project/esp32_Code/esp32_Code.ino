@@ -1,9 +1,11 @@
 #include <PulseSensorPlayground.h>
 
-const int PULSE_PIN = 16  ; //pin that the heartbeat sensor is connected to
+const int PULSE_PIN = 15  ; //pin that the heartbeat sensor is connected to
 const int THRESHOLD = 550; //sensistivity of heartbeat sensor
-const int SPEAKERTIME = 60; //amount of time the motor/speaker is on that produces the vibration
+const int SPEAKERTIME = 150; //amount of time the motor/speaker is on that produces the vibration
 const int SPEAKERPIN = 18; //pin that speaker is connected to
+const int SPEAKERPIN2 = 17; //pin that speaker is connected to
+
 
 PulseSensorPlayground pulseSensor;
 uint timeSinceLastHeartbeat;
@@ -20,6 +22,8 @@ void setup() {
   pulseSensor.setThreshold(THRESHOLD);
 
   pinMode(SPEAKERPIN, OUTPUT);   
+  pinMode(SPEAKERPIN2, OUTPUT);   
+
 
 
   timeSinceLastHeartbeat = millis();
@@ -51,12 +55,14 @@ void loop() {
       speakerOn = 1;
       timeSpeakerTurnedOn = millis();
       digitalWrite(SPEAKERPIN, HIGH);
+      digitalWrite(SPEAKERPIN2, HIGH);
     }
   }
   if (speakerOn && millis()-timeSpeakerTurnedOn > SPEAKERTIME)
   {
     speakerOn = 0;
     digitalWrite(SPEAKERPIN, LOW);
+    digitalWrite(SPEAKERPIN2, LOW);
 
 
   }
