@@ -86,8 +86,8 @@ log = loadLog()
 TEXT = {
     "allurers":[
         warmFont.render("Find Your Heartbeat Twin", True, COLORS["paper"]),
-        warmFont.render("Put Your Hand On the Handprint to Start", True, COLORS["paper"]),
-    ],
+        warmFont.render("Rest Your Hand on the Handprint to Begin", True, COLORS["paper"]),
+        warmFont.render("Keep Still, It Takes a Moment to Hear Your Heart", True, COLORS["paper"]),    ],
     "openings":[
     smallerwarmFont.render("Studies have found that the heartbeats of potential friends often fall into step", True, COLORS["paper"]),
     smallerwarmFont.render("Let's find the heartbeat that keeps time most like yours", True, COLORS["paper"])],
