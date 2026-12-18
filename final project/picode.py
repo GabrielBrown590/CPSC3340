@@ -318,7 +318,7 @@ def connectPrinter():
     if sys.platform == "win32":
         from escpos.printer import Win32Raw
         return Win32Raw("Generic / Text Only")       # must exactly match the name in Settings
-    return Usb(0x0416, 0x5011)
+    return Usb(0x0416, 0x5011, in_ep=0x81, out_ep=0x03)
 
 def printReceipt(visitorBpm, userIntervals, twin):
     img = makeReceipt(visitorBpm, userIntervals, twin)
