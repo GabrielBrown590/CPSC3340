@@ -96,15 +96,16 @@ TEXT = {
                   warmFont.render("here's their heartbeat:", True, COLORS["paper"])],
     "stage6Text":[tinyColdFont.render("Your heartbeat diagram", True, COLORS["paper"]),
                   tinyColdFont.render("Your heartbeat twin's heartbeat diagram", True, COLORS["paper"])]
-}  
+}
 
 #----------
 
 numValidContinuousBeats = 0
 lastIBI = 0 # last interval we kept
 rejectsInARow = 0
+prevBeatIBI = 0 # interval of the last valid beat, used to check the rhythm is steady
 def readHeartRate():
-    global curHeartRate, userIntervals, stage, numValidContinuousBeats,userHandOffPlate, lastIBI, rejectsInARow
+    global curHeartRate, userIntervals, stage, numValidContinuousBeats,userHandOffPlate, lastIBI, rejectsInARow, prevBeatIBI
     while ser.in_waiting:
         try:
             serLine = ser.readline().decode("ascii", errors="ignore").strip().split(" ")
@@ -112,13 +113,20 @@ def readHeartRate():
                 userHandOffPlate = True
                 numValidContinuousBeats = 0
                 curHeartRate = 0
+                prevBeatIBI = 0
                 continue
 
             ibi = int(serLine[1])
             beatBPM = 60000 / ibi if ibi > 0 else 0   # BPM from this one beat
 
             if 40 < beatBPM < 180:                    # valid heartbeat
-                numValidContinuousBeats += 1
+                # only count beats that keep a steady rhythm (noise is irregular)
+                if prevBeatIBI and abs(ibi - prevBeatIBI) <= 0.25 * prevBeatIBI:
+                    numValidContinuousBeats += 1
+                else:
+                    numValidContinuousBeats = 1
+                prevBeatIBI = ibi
+
                 curHeartRate = round(beatBPM)
                 if stage == 1 or stage == 1.5:
                     jumpy = lastIBI > 0 and abs(ibi - lastIBI) > 0.3 * lastIBI
@@ -133,8 +141,8 @@ def readHeartRate():
                                 break
             else:
                 numValidContinuousBeats = 0
-            
-                           
+
+
         except (ValueError, IndexError): #bad sensor data
             return
 
@@ -146,7 +154,7 @@ def draw_centered_lines(screen, lines, center_y, gap=10):
         rect = s.get_rect(midtop=(screen.get_width() // 2, y))
         screen.blit(s, rect)
         y += s.get_height() + gap
-    
+
 
 FADE = 1.5   # seconds to fade in or out
 SHOW = 8     # seconds each message lasts, fades included
@@ -171,7 +179,7 @@ def nextEnticer():
 
 #wave stuff
 #-----------------------------
-HISTORY_LEN = 240  
+HISTORY_LEN = 240
 AMPLITUDE = 100
 userHistory = [0]* HISTORY_LEN
 otherHistory = [0]* HISTORY_LEN
@@ -190,7 +198,7 @@ def createWave(bpm, offset, history):
     #if createwave gets sent bad data
     if bpm <= 0:
         return history
-    
+
     period = 60/bpm
     secondsIntoBeat = (time.time()-offset)%period
     phase = secondsIntoBeat / period
@@ -217,11 +225,11 @@ def beatShape(phase):
 previousBeat = -1
 def checkThump(bpm, offset):
     global previousBeat
-    
+
     #if checkthump gets sent bad data
     if bpm <= 0:
         return
-    
+
     period = 60/bpm
     curBeat = (time.time()-offset) // period
     if curBeat > previousBeat:
@@ -262,7 +270,7 @@ def bloomPoints(intervals, cx, cy, scale=0.075, k=0.5, smooth=8, maxR = None):
         angle = -math.pi / 2 + 2 * math.pi * t / n
         outline.append((cx + r * math.cos(angle), cy + r * math.sin(angle)))
 
-    return tips, outline  
+    return tips, outline
 def drawBloom(intervals, x, y, color, a, scale = 0.2, k = 1.2):
     tips, outline = bloomPoints(intervals, x, y, scale, k)
     for i in tips:
@@ -317,7 +325,7 @@ def printReceipt(visitorBpm, userIntervals, twin):
     try:
         p = connectPrinter()
         p.image(img)
-        p.ln(4)
+        p.ln(6)                                 # extra blank paper so the receipt clears the tear bar
         p.close()                               # ends the job so it actually prints
     except Exception as e:
         print("Print failed:", e)
@@ -328,16 +336,17 @@ def resetForNextUser():
     global timeOfLastEnticingMessage, stage, log,curHeartRate, userIntervals,\
     textRenderedStage3, textRenderedStage2,textRenderedStage4,\
     userHistory, otherHistory, previousBeat, numValidContinuousBeats, userHandOffPlate, \
-    lastIBI, rejectsInARow
+    lastIBI, rejectsInARow, prevBeatIBI
 
     #save user to log
     logEntry = {"id":max(e["id"] for e in log) + 1,"intervals":list(userIntervals), "bpm":visitorBPM}
     log.append(logEntry)
     saveVisitor(logEntry)
-    
+
     #reset stage vars
     lastIBI = 0
     rejectsInARow = 0
+    prevBeatIBI = 0
     numValidContinuousBeats = 0
     userIntervals = [0]* 16
     timeOfLastEnticingMessage = time.time()
@@ -349,7 +358,7 @@ def resetForNextUser():
 
     #after we finish we dont want to start again until user has actually left
     userHandOffPlate = False
-    
+
 
 def customQuit():
     global stage
@@ -408,14 +417,14 @@ while stage >= 0:
     #drawing a frame
     screen.fill(COLORS["night"])
     #-------------------------
-    
+
     #read heartrate if not in testing mode
     if not TESTING_MODE:
         readHeartRate()
     #stage 0, entice user
     if stage == 0:
-        #check if we need to begin an interaction
-        if numValidContinuousBeats >= 2 and userHandOffPlate:
+        #check if we need to begin an interaction (3 steady beats in a row)
+        if numValidContinuousBeats >= 3 and userHandOffPlate:
             interactionStartTime = time.time()
             stage = 1
         #otherwise see if we need to change the enticing message
@@ -475,7 +484,7 @@ while stage >= 0:
             yourHeartbeatText=tinyColdFont.render("Your Heartbeat: " + str(visitorBPM), True, COLORS["ember"])
             prevHeartbeatText=tinyColdFont.render("Previous User's heartbeat: " +str(log[-1]["bpm"]), True, COLORS["tide"])
             textRenderedStage2 = True
-        
+
         #draw the text and waves and edge fade. Waves get faded, text does not
         a= fadeAlpha(time.time()-wavestart, STAGELEN)/255
         drawUserWave(visitorBPM,screen.get_height() // 3, wavestart)
@@ -545,8 +554,8 @@ while stage >= 0:
 
         #draw the text and waves and edge fade. Waves get faded, text does not
         elapsed = time.time() - wavestart
-        a = fadeAlpha(elapsed, STAGELEN) / 255   
-        aOut = max(0, min(1, (STAGELEN - elapsed) / FADE))  
+        a = fadeAlpha(elapsed, STAGELEN) / 255
+        aOut = max(0, min(1, (STAGELEN - elapsed) / FADE))
         drawUserWave(visitorBPM, screen.get_height() // 3, wavestart, aOut)
         drawOtherWave(mostSimEntry["bpm"], (screen.get_height() // 3) * 2, wavestart, a)
         screen.blit(EDGE_FADE, (0,0))
@@ -555,10 +564,10 @@ while stage >= 0:
         prevHeartbeatText.set_alpha(int(a * 255))
         screen.blit(yourHeartbeatText,yourHeartbeatText.get_rect(midtop=(screen.get_width() // 5, screen.get_height() // 10)))
         screen.blit(prevHeartbeatText,prevHeartbeatText.get_rect(midtop=(screen.get_width() * (4/5), screen.get_height() * (9/10) )))
-    
+
         #check to see if we need to thump
         checkThump(mostSimEntry["bpm"],wavestart)
-        
+
         if(time.time()-wavestart > STAGELEN):
                     threading.Thread(target=printReceipt, args=(visitorBPM, list(userIntervals), mostSimEntry), daemon=True).start() #multithread to make sure it doesnt freeze us
                     stage = 6
