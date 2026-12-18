@@ -104,8 +104,9 @@ numValidContinuousBeats = 0
 lastIBI = 0 # last interval we kept
 rejectsInARow = 0
 prevBeatIBI = 0 # interval of the last valid beat, used to check the rhythm is steady
+lastSteadyBeat = time.time() # when we last saw a beat that matched the rhythm
 def readHeartRate():
-    global curHeartRate, userIntervals, stage, numValidContinuousBeats,userHandOffPlate, lastIBI, rejectsInARow, prevBeatIBI
+    global curHeartRate, userIntervals, stage, numValidContinuousBeats,userHandOffPlate, lastIBI, rejectsInARow, prevBeatIBI, lastSteadyBeat
     while ser.in_waiting:
         try:
             serLine = ser.readline().decode("ascii", errors="ignore").strip().split(" ")
@@ -123,6 +124,7 @@ def readHeartRate():
                 # only count beats that keep a steady rhythm (noise is irregular)
                 if prevBeatIBI and abs(ibi - prevBeatIBI) <= 0.25 * prevBeatIBI:
                     numValidContinuousBeats += 1
+                    lastSteadyBeat = time.time()
                 else:
                     numValidContinuousBeats = 1
                 prevBeatIBI = ibi
@@ -421,6 +423,11 @@ while stage >= 0:
     #read heartrate if not in testing mode
     if not TESTING_MODE:
         readHeartRate()
+        # no steady heartbeat for 3 seconds = nobody's hand is on the plate
+        if time.time() - lastSteadyBeat > 3:
+            curHeartRate = 0
+            userHandOffPlate = True
+            numValidContinuousBeats = 0
     #stage 0, entice user
     if stage == 0:
         #check if we need to begin an interaction (3 steady beats in a row)
