@@ -5,6 +5,7 @@ const int THRESHOLD = 550; //sensistivity of heartbeat sensor
 const int SPEAKERTIME = 150; //amount of time the motor/speaker is on that produces the vibration
 const int SPEAKERPIN = 18; //pin that speaker is connected to
 const int SPEAKERPIN2 = 17; //pin that speaker is connected to
+const int MIN_AMP = 10;// beats smaller than this are treated as noise
 
 
 PulseSensorPlayground pulseSensor;
@@ -12,6 +13,9 @@ uint timeSinceLastHeartbeat;
 uint timeSpeakerTurnedOn;
 bool speakerOn;
 bool sent0; //we have sent a 0 and nobody is using the sensor anymore
+
+float baseline = 512;// running average of the signal
+unsigned long lastBaselineUpdate = 0;
 
 
 void setup() {
@@ -37,11 +41,29 @@ void setup() {
 }
 
 void loop() {
-  if(pulseSensor.sawStartOfBeat())
+  // follow the middle of the signal, about 100 times a second
+  if (millis() - lastBaselineUpdate >= 10) {
+    lastBaselineUpdate = millis();
+    baseline = baseline * 0.98 + pulseSensor.getLatestSample() * 0.02;
+
+     // if we're not catching beats, move the threshold to just above the middle
+    if (millis() - timeSinceLastHeartbeat > 1500) 
+    {
+      pulseSensor.setThreshold((int)baseline + 5);
+    }
+  }
+
+ 
+    if (pulseSensor.sawStartOfBeat())
   {
-    sent0 = 0;
-    timeSinceLastHeartbeat = millis();
-    Serial.printf("%d %d\n",pulseSensor.getBeatsPerMinute(),pulseSensor.getInterBeatIntervalMs());
+    int amp = pulseSensor.getPulseAmplitude();
+    if (amp >= MIN_AMP)
+    {
+      sent0 = 0;
+      timeSinceLastHeartbeat = millis();
+      Serial.printf("%d %d %d\n", pulseSensor.getBeatsPerMinute(),
+                    pulseSensor.getInterBeatIntervalMs(), amp);
+    }
   }
   if (millis()-timeSinceLastHeartbeat > 3000 && !sent0) //3 seconds since last heartbeat
   {

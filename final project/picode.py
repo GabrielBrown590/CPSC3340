@@ -108,25 +108,32 @@ def readHeartRate():
     while ser.in_waiting:
         try:
             serLine = ser.readline().decode("ascii", errors="ignore").strip().split(" ")
-            if int(serLine[0]) == 0:
+            if int(serLine[0]) == 0:              # ESP32 says: no beats for 3 s
                 userHandOffPlate = True
-            if int(serLine[0]) > 40 and int(serLine[0]) <180: #valid heartbeat
-                numValidContinuousBeats+=1
+                numValidContinuousBeats = 0
+                curHeartRate = 0
+                continue
+
+            ibi = int(serLine[1])
+            beatBPM = 60000 / ibi if ibi > 0 else 0   # BPM from this one beat
+
+            if 40 < beatBPM < 180:                    # valid heartbeat
+                numValidContinuousBeats += 1
+                curHeartRate = round(beatBPM)
                 if stage == 1 or stage == 1.5:
-                    ibi = int(serLine[1])
-                    jumpy = lastIBI > 0 and abs(ibi - lastIBI) > 0.3 * lastIBI #true if the interval was > a 30% change because this was prob from finger moving or something
+                    jumpy = lastIBI > 0 and abs(ibi - lastIBI) > 0.3 * lastIBI
                     if jumpy and rejectsInARow < 3:
-                        rejectsInARow += 1 # skip this beat
+                        rejectsInARow += 1
                     else:
                         rejectsInARow = 0
                         lastIBI = ibi
                         for i in range(len(userIntervals)):
                             if userIntervals[i] == 0:
                                 userIntervals[i] = ibi
-                                break       
+                                break
             else:
                 numValidContinuousBeats = 0
-            curHeartRate = int(serLine[0])
+            
                            
         except (ValueError, IndexError): #bad sensor data
             return
@@ -231,10 +238,12 @@ def fadedColor(name, a):
 #diagram stuff
 #---------------
 def bloomPoints(intervals, cx, cy, scale=0.075, k=0.5, smooth=8, maxR = None):
+    intervals = cleanIntervals(intervals) #clean intervals for data recorded before cleaning
     n = len(intervals)
     mean = sum(intervals) / n
     baseR = mean * scale                                   # overall size from tempo
     radii = [baseR + (iv - mean) * k for iv in intervals]  # one spoke per beat
+    radii = [max(r, baseR * 0.2) for r in radii]   # no spoke shrinks past the centre
     if maxR and max(radii) > maxR:                          # shrink the whole bloom to fit
         shrink = maxR / max(radii)
         radii = [r * shrink for r in radii]
@@ -292,6 +301,9 @@ def makeReceipt(visitorBpm, userIntervals, twin):
     d.text((20, y + 60), f"{abs(visitorBpm - twin['bpm'])} beats per minute apart", font=mono, fill=0)
     d.text((W / 2, y + 110), "After Konvalinka et al. 2011", font=mono, fill=0, anchor="mt")
     return img
+def cleanIntervals(intervals, tolerance=0.2):
+    m = median(intervals)
+    return [iv if abs(iv - m) <= tolerance * m else round(m) for iv in intervals]
 import threading
 
 def connectPrinter():
@@ -435,6 +447,7 @@ while stage >= 0:
             stage = 2
             wavestart = time.time()
             previousBeat = -1
+            userIntervals = cleanIntervals(userIntervals)
             visitorBPM = round(60000 / median(userIntervals))
     #end of stage 1
     #stage 1.5, only if we still need to take more readings
@@ -453,6 +466,7 @@ while stage >= 0:
             stage = 2
             wavestart = time.time()
             previousBeat = -1
+            userIntervals = cleanIntervals(userIntervals)
             visitorBPM = round(60000 / median(userIntervals))
     #stage 2, draw prev heartbeat
     elif stage == 2:
